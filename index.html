@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f2eb">
+  <meta name="description" content="Фотогалерея «Постановочные сюжеты для выпускного 2027».">
+  <title>Постановочные сюжеты для выпускного 2027</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./photos.js"></script>
+  <script defer src="./gallery.js"></script>
+</head>
+<body>
+  <main class="page">
+    <header class="heading">
+      <div>
+        <p class="eyebrow">Фотогалерея</p>
+        <h1>Постановочные сюжеты<br> для выпускного <em>2027</em></h1>
+      </div>
+      <button class="pill" id="open-grid" type="button" disabled><span class="grid-icon" aria-hidden="true"></span>Все фото<span id="total" class="total"></span></button>
+    </header>
+
+    <noscript><p>Включите JavaScript в браузере, чтобы листать фотографии.</p></noscript>
+    <section class="gallery" aria-label="Фотографии">
+      <figure>
+        <div class="stage" id="stage">
+          <img class="photo" id="photo" alt="" draggable="false" hidden>
+          <p class="stage-message" id="message" hidden></p>
+        </div>
+        <figcaption class="controls">
+          <div class="status" aria-live="polite" aria-atomic="true">
+            <span class="count"><span id="current">–</span><span class="divider">/</span><span id="count">–</span></span>
+          </div>
+          <div class="navigation">
+            <button type="button" id="prev" class="direction" aria-label="Предыдущий кадр" disabled><span class="chevron back" aria-hidden="true"></span></button>
+            <button type="button" id="next" class="direction" aria-label="Следующий кадр" disabled><span class="chevron" aria-hidden="true"></span></button>
+          </div>
+        </figcaption>
+      </figure>
+      <div id="strip" class="strip" role="group" aria-label="Миниатюры фотографий"></div>
+    </section>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <header class="dialog-heading">
+      <h2 id="dialog-title">Все фото</h2>
+      <form method="dialog"><button class="pill" type="submit" autofocus>Закрыть</button></form>
+    </header>
+    <div id="grid" class="grid"></div>
+  </dialog>
+</body>
+</html>
