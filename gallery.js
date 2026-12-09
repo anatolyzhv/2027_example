@@ -1,8 +1,8 @@
 (() => {
   const photos = window.galleryPhotos || [];
   const byId = (id) => document.getElementById(id);
-  const photo = byId('photo');
   const stage = byId('stage');
+  const track = byId('track');
   const message = byId('message');
   const strip = byId('strip');
   const grid = byId('grid');
@@ -13,10 +13,11 @@
   const mobile = matchMedia('(max-width: 700px)');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const source = (item) => './images/' + item.id + (mobile.matches ? '-mobile' : '') + '.webp';
+  const wrap = (position) => (position + photos.length) % photos.length;
+  const transformAt = (offset) => 'translateX(calc(-100% + ' + offset + 'px))';
   let index = 0;
   let drag;
-  let entrance;
-  let slideDirection = 0;
+  let motion;
 
   if (!photos.length) {
     message.textContent = 'Фотографии пока недоступны.';
@@ -49,17 +50,47 @@
   openGrid.disabled = false;
   prev.disabled = next.disabled = photos.length === 1;
 
-  function show(position, direction = 0) {
-    endDrag();
-    entrance?.cancel();
-    slideDirection = direction;
+  const frames = Array.from({ length: 3 }, () => {
+    const image = new Image();
+    image.className = 'photo';
+    image.draggable = false;
+    image.alt = '';
+    image.addEventListener('load', () => {
+      if (image === frames[1]) message.hidden = true;
+    });
+    image.addEventListener('error', () => {
+      image.style.visibility = 'hidden';
+      if (image === frames[1]) showError();
+    });
+    return image;
+  });
+  track.append(...frames);
+
+  function showError() {
+    message.textContent = 'Этот кадр не загрузился. Перейдите к следующему фото.';
+    message.hidden = false;
+  }
+
+  function render(position) {
     thumbnails[index].removeAttribute('aria-current');
-    index = (position + photos.length) % photos.length;
-    const item = photos[index];
-    photo.alt = item.caption || 'Кадр ' + (index + 1);
-    if (photo.getAttribute('src') !== source(item)) photo.src = source(item);
-    photo.hidden = false;
+    index = wrap(position);
     message.hidden = true;
+    for (const slot of [1, 0, 2]) {
+      const photo = frames[slot];
+      const item = photos[wrap(index + slot - 1)];
+      const active = slot === 1;
+      photo.setAttribute('aria-hidden', String(!active));
+      photo.alt = active ? item.caption || 'Кадр ' + (index + 1) : '';
+      photo.id = active ? 'photo' : '';
+      photo.fetchPriority = active ? 'high' : 'low';
+      const url = source(item);
+      if (photo.getAttribute('src') !== url) {
+        photo.style.removeProperty('visibility');
+        photo.src = url;
+      }
+      if (active && photo.style.visibility === 'hidden') showError();
+    }
+
     byId('current').textContent = index + 1;
     const active = thumbnails[index];
     active.setAttribute('aria-current', 'true');
@@ -70,32 +101,53 @@
     }
   }
 
-  function step(direction) {
-    if (photos.length > 1) show(index + direction, direction);
+  function settle() {
+    if (!motion) return;
+    const { direction, animation } = motion;
+    motion = null;
+    if (direction > 0) {
+      frames.push(frames.shift());
+      track.append(frames[2]);
+    } else if (direction < 0) {
+      frames.unshift(frames.pop());
+      track.prepend(frames[0]);
+    }
+    track.style.removeProperty('--drag-x');
+    animation?.cancel();
+    if (direction) render(index + direction);
   }
 
-  photo.addEventListener('load', () => {
-    if (slideDirection && !drag && !reducedMotion.matches) {
-      entrance = photo.animate(
-        [{ transform: 'translateX(' + slideDirection * 34 + 'px)', opacity: 0.55 },
-          { transform: 'none', opacity: 1 }],
-        { duration: 210, easing: 'ease-out' }
-      );
+  function slide(direction, offset = 0) {
+    settle();
+    clearDrag();
+    const target = direction * -stage.clientWidth;
+    if (reducedMotion.matches || Math.abs(target - offset) < 1) {
+      motion = { direction };
+      settle();
+      return;
     }
-    slideDirection = 0;
-    if (photos.length < 2) return;
-    const upcoming = new Image();
-    upcoming.src = source(photos[(index + 1) % photos.length]);
-    if (photos.length > 2) {
-      const previous = new Image();
-      previous.src = source(photos[(index + photos.length - 1) % photos.length]);
-    }
-  });
-  photo.addEventListener('error', () => {
-    photo.hidden = true;
-    message.textContent = 'Этот кадр не загрузился. Перейдите к следующему фото.';
-    message.hidden = false;
-  });
+    const duration = Math.min(290, 130 + Math.abs(target - offset) * 0.23);
+    const animation = track.animate(
+      [{ transform: transformAt(offset) }, { transform: transformAt(target) }],
+      { duration, easing: 'cubic-bezier(.2,.7,.25,1)', fill: 'forwards' }
+    );
+    motion = { direction, animation };
+    animation.onfinish = () => {
+      if (motion?.animation === animation) settle();
+    };
+  }
+
+  function show(position) {
+    settle();
+    clearDrag();
+    track.style.removeProperty('--drag-x');
+    render(position);
+  }
+
+  function step(direction) {
+    if (photos.length > 1) slide(direction, drag?.offset);
+  }
+
   mobile.addEventListener('change', () => show(index));
   prev.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
@@ -119,17 +171,19 @@
     }
   });
 
-  function endDrag() {
-    if (!drag) return;
+  function clearDrag() {
     drag = null;
     stage.classList.remove('dragging');
-    stage.style.removeProperty('--drag-x');
   }
 
   stage.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button !== 0 || photos.length < 2) return;
-    entrance?.cancel();
-    drag = { x: event.clientX, y: event.clientY, id: event.pointerId, axis: null };
+    if (!event.isPrimary) {
+      if (drag) slide(0, drag.offset);
+      return;
+    }
+    if (event.button !== 0 || photos.length < 2) return;
+    settle();
+    drag = { x: event.clientX, y: event.clientY, time: event.timeStamp, id: event.pointerId, offset: 0, horizontal: false };
     stage.setPointerCapture(event.pointerId);
   });
 
@@ -137,26 +191,30 @@
     if (drag?.id !== event.pointerId) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
-    if (!drag.axis && Math.hypot(dx, dy) >= 8) {
-      drag.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'horizontal' : 'vertical';
-      if (drag.axis === 'horizontal') stage.classList.add('dragging');
+    if (!drag.horizontal) {
+      if (Math.abs(dx) < 7 || Math.abs(dx) < Math.abs(dy) * 0.65) return;
+      drag.horizontal = true;
+      stage.classList.add('dragging');
     }
-    if (drag.axis === 'horizontal') stage.style.setProperty('--drag-x', dx * 0.8 + 'px');
+    const width = stage.clientWidth;
+    drag.offset = Math.max(-width, Math.min(width, dx));
+    track.style.setProperty('--drag-x', drag.offset + 'px');
   });
 
   for (const type of ['pointercancel', 'lostpointercapture']) {
     stage.addEventListener(type, (event) => {
-      if (drag?.id === event.pointerId) endDrag();
+      if (drag?.id === event.pointerId) slide(0, drag.offset);
     });
   }
 
   stage.addEventListener('pointerup', (event) => {
     if (drag?.id !== event.pointerId) return;
-    const dx = event.clientX - drag.x;
-    const threshold = Math.min(80, stage.clientWidth * 0.11);
-    const changed = drag.axis === 'horizontal' && Math.abs(dx) >= threshold;
-    if (changed) step(dx > 0 ? -1 : 1);
-    else endDrag();
+    const offset = drag.offset;
+    const distance = Math.abs(offset);
+    const threshold = Math.min(84, stage.clientWidth * 0.18);
+    const quickFlick = distance >= 22 && distance / Math.max(1, event.timeStamp - drag.time) >= 0.45;
+    const direction = distance >= threshold || quickFlick ? -Math.sign(offset) : 0;
+    slide(direction, offset);
   });
 
   show(index);
